@@ -30,6 +30,8 @@ let afago = 0, mexS = 0, mxh = 0, myh = 0;     // cabeça no carinho (gato)
 let pend = 0, pendV = 0, car = 0;            // balanço de pêndulo (radianos) e "quanto está carregada" (0 a 1)
 let vxS = 0, vxAnt = 0, axS = 0, sxAnt = NaN;   // velocidade e aceleração da janela no arraste
 let equi = 0, equiV = 0;                 // desequilíbrio: ângulo (graus) e velocidade
+let inclinaT = 0;                        // inclinação para a mão que puxa o fio
+let sv = 0;                              // +1 subindo, -1 descendo (suavizado)
 const fl = new Array(EYES.length).fill(0);    // "tremida de luz" dos olhos secundários
 
 // ---------- Interação ----------
@@ -216,6 +218,9 @@ function frame(n) {
         ax = wx; ay = wy;
     }
     if (Math.abs(vx) > 3) { ax = Math.sign(vx) * 200; ay = 0; }   // andando: olha para onde vai
+    if (fase === 'subindo') { ax = 0; ay = -200; }       // olha para cima enquanto sobe
+    else if (fase === 'descendo') { ax = 0; ay = 200; }  // e para baixo ao descer
+
     const d = Math.hypot(ax, ay) || 1;
     const m = Math.min(1, d / 200) * cur.lk;          // cur.lk: cada emoção segue o mouse num grau (sono = 0)
     const f = Math.min(1, dt * 10);
@@ -231,8 +236,9 @@ function frame(n) {
     myh += (Math.max(-1, Math.min(1, (my - cy) / (larg * 0.2))) * afago - myh) * k6;    // mão acima/abaixo
     const esfrega = Math.sin(t * 6) * mexS * afago;                             // vai e volta no ritmo da mão
     const empurra = afago * (1 - mexS);                                         // mão parou: empurra de volta
+    sv += ((fase === 'subindo' ? 1 : fase === 'descendo' ? -1 : 0) - sv) * Math.min(1, dt * 5);
     const cabX = mxh * 8 + esfrega * 3 + mxh * empurra * 4;                     // desloca para a mão
-    const cabY = -afago * 4 - Math.max(0, myh) * 4;                             // queixo sobe (mais com a mão embaixo)
+    const cabY = -afago * 4 - Math.max(0, myh) * 4 - sv * 4;                    // queixo sobe (carinho); sobe/desce com a teia
     const cabR = mxh * 10 + esfrega * 3;                                        // inclina a lateral contra a mão
     const cabS = 1 + afago * 0.04 + empurra * 0.03;                             // pescoço estica para a frente
 
@@ -264,6 +270,7 @@ function frame(n) {
     // 5c. desequilíbrio: mola de rotação que balança e se firma (frequência 14, amortecimento 0,18)
     equiV += (-196 * equi - 2 * 0.18 * 14 * equiV) * dt;
     equi += equiV * dt;
+    inclinaT += ((fase === 'subindo' ? Math.sin(2 * Math.PI * fioFase) * 2 : 0) - inclinaT) * Math.min(1, dt * 10);
 
     // 6. respiração e quicar (a fase avança; mudar a velocidade não dá tranco)
     breathPhase += dt * 2 * cur.bs;
@@ -278,7 +285,7 @@ function frame(n) {
         dt, t, lx, ly: lyv, blink: Math.max(blink, lento), fl, cabX, cabY, cabR, cabS, pend: pend * 57.3, car,
         btx: shx + lx * 5,                              // o peso se desloca para onde ela olha
         bty: by - hop + cur.dy + shy + lyv * 2,
-        brot: cur.rot + lx * 1.5 + Math.sin(t * 2.2) * cur.bal + equi,
+        brot: cur.rot + lx * 1.5 + Math.sin(t * 2.2) * cur.bal + equi + inclinaT,
         bsx: cur.sc * (1 + breath + qs),
         bsy: cur.sc * (1 - breath - qs)
     });

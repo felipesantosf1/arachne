@@ -289,6 +289,8 @@ const WALK_LEAD = 10;                   // quanto o pé pousa À FRENTE do desca
 const WALK_GAP = 0.05;                  // intervalo entre passos ao andar (s); mais curto que STEP_GAP
 let andouPx = 0;                        // quanto a janela andou desde o último quadro (px); o corpo.js soma aqui
 const fh = new Array(8).fill(0);        // ângulo "atrasado" de cada perna (balanço das pernas)
+let fioMix = 0, mSobe = 0, mFreia = 0;     // 0 a 1 (suavizados): pendurada no fio / subindo / freando
+const LEQUE = [[96, 0], [92, 22], [80, 42], [62, 58]];   // tornozelos pendurados: [x, y] das 4 patas, da frente para trás
 
 // Estado de cada pé: posição atual (x, y) NO CHÃO, e o passo em andamento
 const feet = legObjs.map((leg) => ({
@@ -417,6 +419,12 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
     // 4c. anda os passos em andamento, resolve a IK e redesenha cada perna
     const toLocal = makeToLocal(btx, bty - 35 * car, brot, bsx, bsy, pend);
 
+    fioMix += ((pendurada ? 1 : 0) - fioMix) * Math.min(1, dt * 8);
+    mSobe += ((fase === 'subindo' ? 1 : 0) - mSobe) * Math.min(1, dt * 6);
+    mFreia += ((fase === 'descendo' ? 1 : 0) - mFreia) * Math.min(1, dt * 6);
+    const velV = Math.max(-1, Math.min(1, -fvy / 140));      // +1 subindo, -1 descendo
+    const freio = 0.5 - 0.5 * Math.sin(t * 3.4);             // aperta quando o corpo freia (mesmo ritmo da descida)
+
     legObjs.forEach((leg, i) => {
         const ft = feet[i];
 
@@ -440,12 +448,33 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
         // leva para o espaço do corpo e resolve a IK lá
         let Fl = toLocal(F);
         let Al = toLocal(A);
-        if (car > 0.001) {                                      // carregada: pés pendurados, não plantados
-            const k = i % 4;
-            fh[i] += (pend - fh[i]) * Math.min(1, dt * (12 - k * 2));   // cada perna atrasa um pouco diferente
-            const amp = 1 + (3 - k) * 0.35;                    // as patas da frente tateiam mais que as de trás
-            const Hx = leg.rest[0] * 0.85 + (pend - fh[i]) * 1.2 + Math.sin(t * 2.2 + i * 1.3) * 7 * amp;
-            const Hy = leg.rest[1] * 0.9 + 12 + Math.cos(t * 1.7 + i * 0.9) * 8 * amp;                                                                   // caem bem abaixo do corpo
+        if (car > 0.001) {                                      // pendurada: carregada (tateia) ou num fio (gravidade)
+            const k = i % 4, lado = i < 4 ? -1 : 1;
+            fh[i] += (pend - fh[i]) * Math.min(1, dt * (12 - k * 2));
+            const lag = (pend - fh[i]) * 1.5;                   // atraso do balanço
+            const amp = 1 + (3 - k) * 0.35;
+
+            // modo carregada: patas tateando no ar (pé)
+            const Cx = leg.rest[0] * 0.85 + lag * 0.8 + Math.sin(t * 2.2 + i * 1.3) * 7 * amp;
+            const Cy = leg.rest[1] * 0.9 + 12 + Math.cos(t * 1.7 + i * 0.9) * 8 * amp;
+
+            // modo fio: leque caído (tornozelos) remando devagar, no passo alternado das aranhas
+            const gait = ((k % 2 === 0) === (lado < 0)) ? 0 : Math.PI;
+            const w = t * 2.2 + gait;
+            let ax = lado * LEQUE[k][0] + lag + Math.sin(w) * 4 + lado * Math.max(0, -velV) * 6;
+            let ay = LEQUE[k][1] - Math.cos(w) * 5 + velV * 8;   // subindo: arrastam para baixo; descendo: flutuam
+            const abre = freio * mFreia;                         // descendo: ao frear, abrem como paraquedas
+            ax *= 1 + 0.10 * abre; ay -= 8 * abre;
+            if (k < 2) {                                         // subindo: as 2 patas da frente se alternam
+                const ph = (fioFase + (lado < 0 ? 0 : 0.5) + k * 0.12) % 1;
+                const up = 0.5 + 0.5 * Math.sin(2 * Math.PI * ph);   // 1 = esticada no alto, 0 = puxada até o corpo
+                const g = (k === 0 ? 1 : 0.45) * mSobe;              // a 2ª pata acompanha com menos força
+                ax += (lado * (62 + (1 - up) * 14) - ax) * g;
+                ay += (-58 * up + 4 * (1 - up) - ay) * g;
+            }
+            const Px = ax + leg.tars[0], Py = ay + leg.tars[1];
+
+            const Hx = Cx + (Px - Cx) * fioMix, Hy = Cy + (Py - Cy) * fioMix;
             const Ha = [Hx - leg.tars[0], Hy - leg.tars[1]];
             Fl = [Fl[0] + (Hx - Fl[0]) * car, Fl[1] + (Hy - Fl[1]) * car];
             Al = [Al[0] + (Ha[0] - Al[0]) * car, Al[1] + (Ha[1] - Al[1]) * car];
@@ -466,10 +495,10 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
     // 5. perspectiva: cada camada anda uma quantidade diferente
     head.setAttribute('transform', `translate(${lx * PARALAXE.head[0] + cabX} ${ly * PARALAXE.head[1] + cur.hd + cabY}) rotate(${cabR}) scale(${cabS})`);
     face.setAttribute('transform', `translate(${lx * PARALAXE.face[0]} ${ly * PARALAXE.face[1]}) scale(${1 - Math.abs(lx) * 0.1} 1)`);
-    abd.setAttribute('transform', `translate(${-lx * PARALAXE.abd[0]} ${ABD_Y - ly * PARALAXE.abd[1]}) scale(${1 - ly * 0.05})`);
+    abd.setAttribute('transform', `translate(${-lx * PARALAXE.abd[0]} ${ABD_Y - ly * PARALAXE.abd[1] + 5 * mSobe - 3 * mFreia}) scale(${(1 - ly * 0.05) * (1 + 0.04 * freio * mFreia)})`);
     abdMark.setAttribute('cx', -lx * 10);
     abdMark.setAttribute('cy', -ly * 8);
-    abdMark.setAttribute('opacity', 0.3 + Math.max(0, -ly) * 0.5);   // aparece mais ao olhar para cima
+    abdMark.setAttribute('opacity', 0.3 + Math.max(0, -ly) * 0.5 + freio * mFreia * 0.5);   // aparece mais ao olhar para cima
 
     // 6. olhos e pálpebras
     const c = Math.max(cur.lt, blink);

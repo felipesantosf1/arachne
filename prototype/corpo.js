@@ -25,6 +25,7 @@ let fase = 'chao';                        // 'chao' | 'subindo' | 'topo' | 'desc
 let fioX = 0, fvy = 0, topoAte = 0;       // x do fio na tela, velocidade vertical, fim da espera no topo
 let pendurada = false;                    // o code.js usa isto para a pose de "pendurada"
 let proxTeia = performance.now() + 8000;  // primeira subida automática em ~8 s
+let fioFase = 0;                          // fase das puxadas (0 a 1 = um ciclo completo de uma pata)
 
 // Pergunta ao main.js onde a janela está e qual é a área útil da tela
 function sincronizar(e) {
@@ -163,6 +164,7 @@ function iniciarTeia() {
     if (fase !== 'chao' || !pronto || noAr) return;
     fioX = px + dimJ.l / 2;           // o fio fica fixo neste x (centro da janela agora)
     vx = 0; fvy = 0;
+    fioFase = 0;
     fase = 'subindo';
     pendurada = true;                 // liga a pose pendurada (car sobe de 0 a 1 suavemente)
 }
@@ -189,7 +191,17 @@ function teiaPasso(n, dt) {
     } else if (n > topoAte) fase = 'descendo';               // 'topo': espera pendurada
 
     fvy += (alvo - fvy) * Math.min(1, dt * 4);               // acelera e freia suavemente (como o vx)
-    py = Math.max(topo, Math.min(chao, py + fvy * dt));
+
+    let mod = 1;                                             // ritmo do movimento (aplicado DEPOIS da suavização)
+    if (fase === 'subindo') mod = 0.8 - 0.3 * Math.cos(4 * Math.PI * fioFase);   // devagar na troca de mão, rápido na puxada
+    else if (fase === 'descendo') mod = 0.65 + 0.35 * Math.sin(n / 1000 * 3.4);   // desce em jatos: solta, freia, solta
+
+    const pyAntes = py;
+    py = Math.max(topo, Math.min(chao, py + fvy * mod * dt));
+    if (fase === 'subindo') {
+        const rr = svg.getBoundingClientRect();
+        fioFase += (pyAntes - py) / (2 * 60 * Math.min(rr.width / 360, rr.height / 220));   // as mãos andam junto com o corpo
+    }
     px = fioX - dimJ.l / 2;
     window.arachne.moverJanela(Math.round(px), Math.round(py));
 }
