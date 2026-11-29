@@ -9,6 +9,10 @@ const COLORS = {
     jointShell: '#121216'
 };
 
+// ---------- Tamanho do desenho ----------
+const VB_L = 360, VB_A = 265;    // largura e altura do viewBox (unid. SVG)
+const CABECA_Y = 0.698;          // onde fica o centro da cabeça na altura da janela (185 / 265)
+
 // Pose de DESCANSO (coordenadas originais, absolutas).
 const legs = [
     // === LADO ESQUERDO ===
@@ -30,9 +34,8 @@ function el(tag, attrs) {
     return node;
 }
 
-// ============================================================
+
 // PERNA = criar UMA vez, atualizar a cada quadro
-// ============================================================
 
 // Placa de blindagem curva. Cria os elementos e devolve update(p1, p2).
 function makePlate(parent, { w1, w2, arch, side, vein }) {
@@ -289,9 +292,26 @@ const WALK_LEAD = 10;                   // quanto o pé pousa À FRENTE do desca
 const WALK_GAP = 0.05;                  // intervalo entre passos ao andar (s); mais curto que STEP_GAP
 let andouPx = 0;                        // quanto a janela andou desde o último quadro (px); o corpo.js soma aqui
 const fh = new Array(8).fill(0);        // ângulo "atrasado" de cada perna (balanço das pernas)
-let fioMix = 0, mSobe = 0, mFreia = 0;     // 0 a 1 (suavizados): pendurada no fio / subindo / freando
-let pitch = 0;                              // inclinação do corpo: -1 = cabeça para baixo (pendurada), +0.7 = cabeça para cima (subindo)
+let fioMix = 0, mFreia = 0;                // 0 a 1 (suavizados): pendurada no fio / freando
+let pitch = 0;                              // inclinação do corpo: -1 = cabeça para baixo (pendurada, subindo ou descendo), 0 = no chão
 const LEQUE = [[96, 0], [92, 22], [80, 42], [62, 58]];   // tornozelos pendurados: [x, y] das 4 patas, da frente para trás
+
+// ---------- Papéis das patas na teia ----------
+const lerp = (a, b, f) => a + (b - a) * f;   // mistura a→b (f de 0 a 1)
+const ORDEM = [3, 2, 1, 0];     // pernas da FRENTE até a de TRÁS
+const PIVO_FIO = -100;          // ponto de onde ela pende (y local): o topo do abdômen, onde a teia sai
+// Empurrão das patas de TRÁS ao longo do fio (uma de cada vez)
+const PUXADA = 44;              // curso de cada empurrão (unid. SVG)
+const PUSH_FRAC = 0.65;         // fração do ciclo em que a pata empurra (o resto: solta e reposiciona). Acima de 0.5 sempre há uma pata no fio
+const CICLO = 100;              // quanto o corpo anda (unid. SVG) em um ciclo completo da pata. Menor = patas mais rápidas (o corpo.js usa)
+const EMPURRA_BAIXO = PIVO_FIO;                // y da garra com o braço dobrado (onde a teia sai do abdômen)
+const EMPURRA_ALTO = EMPURRA_BAIXO - PUXADA;   // y da garra com o braço esticado no alto
+// Alvo da GARRA [x, y] relativo ao centro da cabeça (lado direito; o esquerdo é espelhado)
+// Linhas: frente, meio-frente, meio-trás, trás
+const POSE_DESCE = [[56, 98], [118, 23], [118, -10], [3, -134]];   // a linha "trás" é animada (empurrão); o valor é só reserva
+// Direção do tarso [x, y, comprimento relativo]: tornozelo → garra. null = pose de descanso
+const TARSO_DESCE = [[0.1, 1, 1], null, null, [-0.45, -0.9, 0.6]];
+let pivo = PIVO_PEGA;           // pivô atual; o desenho e o fio leem este valor
 
 // Estado de cada pé: posição atual (x, y) NO CHÃO, e o passo em andamento
 const feet = legObjs.map((leg) => ({
@@ -336,8 +356,8 @@ function makeToLocal(ox, oy, rotDeg, sx, sy, pend = 0) {
     const sp = Math.sin((-pend * Math.PI) / 180);
     return (p) => {
         let x = p[0] - ox;
-        let y = p[1] - oy - PIVO_PEGA;                    // desfaz o balanço (giro em torno do ponto de pegar)
-        [x, y] = [x * cp - y * sp, x * sp + y * cp + PIVO_PEGA - 60];   // 60 = pivô do corpo
+        let y = p[1] - oy - pivo;                    // desfaz o balanço (giro em torno do ponto de pegar)
+        [x, y] = [x * cp - y * sp, x * sp + y * cp + pivo - 60];   // 60 = pivô do corpo
         const rx = x * ca - y * sa;
         const ry = x * sa + y * ca;
         return [rx / sx, ry / sy + 60];
@@ -357,6 +377,8 @@ let stepCooldown = 0;
 //   bsx, bsy     : escala do corpo (respiração, amassar)
 // ============================================================
 function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, cabX = 0, cabY = 0, cabR = 0, cabS = 1, pend = 0, car = 0 }) {
+    
+    pivo = lerp(PIVO_PEGA, PIVO_FIO, fioMix);   // de onde ela pende agora
     // 1. cor da emoção
     svg.style.setProperty('--g', `hsl(${cur.h} 100% ${cur.l}%)`);
 
@@ -367,7 +389,7 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
 
     // 2. corpo (pivô em (0, 60): perto dos pés, assim ele gira e amassa "apoiado no chão")
     bodyG.setAttribute('transform',
-        `translate(${btx} ${bty - 35 * car}) translate(0 ${PIVO_PEGA}) rotate(${pend}) translate(0 ${-PIVO_PEGA}) ` +
+        `translate(${btx} ${bty - 35 * car}) translate(0 ${pivo}) rotate(${pend}) translate(0 ${-pivo}) ` +
         `translate(0 60) rotate(${brot}) scale(${bsx} ${bsy}) translate(0 -60)`);
 
     // 3. efeitos: lágrima, suor, exclamação, "z Z"
@@ -383,7 +405,7 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
     // 4. PERNAS
     // 4-. pés parados no MUNDO: desconta o quanto a janela andou
     const r = svg.getBoundingClientRect();
-    const dxSvg = andouPx / Math.min(r.width / 360, r.height / 220);   // px da janela -> unidades do SVG
+    const dxSvg = andouPx / Math.min(r.width / VB_L, r.height / VB_A);   // px da janela -> unidades do SVG
     andouPx = 0;
     feet.forEach((ft) => { ft.x -= dxSvg; ft.from[0] -= dxSvg; ft.to[0] -= dxSvg; });
 
@@ -421,9 +443,8 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
     const toLocal = makeToLocal(btx, bty - 35 * car, brot, bsx, bsy, pend);
 
     fioMix += ((pendurada ? 1 : 0) - fioMix) * Math.min(1, dt * 8);
-    mSobe += ((fase === 'subindo' ? 1 : 0) - mSobe) * Math.min(1, dt * 6);
     mFreia += ((fase === 'descendo' ? 1 : 0) - mFreia) * Math.min(1, dt * 6);
-    pitch += (fioMix * (-1 + 1.7 * mSobe) - pitch) * Math.min(1, dt * 4);   // pendurada: -1; subindo: +0.7; no chão: 0
+    pitch += (fioMix * -1 - pitch) * Math.min(1, dt * 4);   // pendurada: -1 (cabeça para baixo, subindo ou descendo); no chão: 0
     const velV = Math.max(-1, Math.min(1, -fvy / 140));      // +1 subindo, -1 descendo
     const freio = 0.5 - 0.5 * Math.sin(t * 3.4);             // aperta quando o corpo freia (mesmo ritmo da descida)
 
@@ -460,34 +481,43 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
             const Cx = leg.rest[0] * 0.85 + lag * 0.8 + Math.sin(t * 2.2 + i * 1.3) * 7 * amp;
             const Cy = leg.rest[1] * 0.9 + 12 + Math.cos(t * 1.7 + i * 0.9) * 8 * amp;
 
-            // modo fio: leque caído (tornozelos) remando devagar, no passo alternado das aranhas
-            const gait = ((k % 2 === 0) === (lado < 0)) ? 0 : Math.PI;
-            const w = t * 2.2 + gait;
-            let ax = lado * LEQUE[k][0] + lag + Math.sin(w) * 4 + lado * Math.max(0, -velV) * 6;
-            let ay = LEQUE[k][1] - Math.cos(w) * 5 + velV * 8;   // subindo: arrastam para baixo; descendo: flutuam
-            const abre = freio * mFreia;                         // descendo: ao frear, as do meio abrem
-            ax *= 1 + 0.10 * abre; ay -= 8 * abre;
+            // modo fio: cada pata tem um PAPEL (frente, meio, trás). A pose é a mesma ao subir e ao descer
+            const papel = ORDEM.indexOf(k);                      // 0 = frente ... 3 = trás
+            const w = t * 2.2 + (((k % 2 === 0) === (lado < 0)) ? 0 : Math.PI);   // ritmo alternado (esq/dir)
+            let gx = lado * POSE_DESCE[papel][0] + lag;          // garra x
+            let gy = POSE_DESCE[papel][1] + velV * 8;            // garra y
 
-            const sobePata = (fase0) => {                        // puxada do fio: 1 = esticada no alto, 0 = puxada até o corpo
-                const up = 0.5 + 0.5 * Math.sin(2 * Math.PI * ((fioFase + (lado < 0 ? 0 : 0.5) + fase0) % 1));
-                return [lado * (62 + (1 - up) * 14), -58 * up + 4 * (1 - up)];
-            };
-            if (k === 0) {                                       // 2 da frente: tateando à frente, ou puxando o fio ao subir
-                const fx = lado * (50 + Math.sin(t * 1.8 + i) * 6), fy = 46 + Math.cos(t * 1.8 + i) * 5;
-                const [rx, ry] = sobePata(0);
-                ax = fx + (rx - fx) * mSobe; ay = fy + (ry - fy) * mSobe;
-            } else if (k === 1) {                                // 1ª do meio: acompanha a puxada com menos força
-                const [rx, ry] = sobePata(0.12);
-                ax += (rx - ax) * 0.45 * mSobe; ay += (ry - ay) * 0.45 * mSobe;
-            } else if (k === 3) {                                // 2 traseiras: junto ao abdômen, apertando o fio
-                const g = 1 - mSobe;
-                ax += (lado * (74 - 6 * abre) - ax) * g;
-                ay += (-34 - 4 * abre - ay) * g;
+            if (papel === 0) {                                   // FRENTE
+                gy += Math.sin(w * 1.3) * 7;                     // tateia o vazio à frente
+            } else if (papel === 3) {                            // TRÁS: empurra a aranha pelo fio, uma pata de cada vez
+                const ph = (((fioFase + (lado < 0 ? 0 : 0.5)) % 1) + 1) % 1;   // fase DESTA pata (0 a 1); a outra está meio ciclo adiante
+                let up, arco = 0;                                // up: 0 = garra perto do abdômen, 1 = braço esticado no alto
+                if (ph < PUSH_FRAC) up = ph / PUSH_FRAC;         // EMPURRA: garra presa ao fio; o corpo anda e ela "sobe" em relação a ele
+                else {                                           // REPOSICIONA: solta, volta em arco e agarra de novo
+                    const u = (ph - PUSH_FRAC) / (1 - PUSH_FRAC);
+                    up = 1 - u * u * (3 - 2 * u);                // suave: começa e termina devagar
+                    arco = Math.sin(Math.PI * u);                // 0 → 1 → 0: afasta a garra do fio no meio do caminho
+                }
+                gx = lado * (3 + 12 * arco);                     // junto ao fio ao agarrar, afastada ao reposicionar
+                gy = lerp(EMPURRA_BAIXO, EMPURRA_ALTO, up);
+            } else {                                             // MEIO
+                gy += Math.sin(w + papel) * 3;                   // balança de leve para equilibrar
+                gx *= 1 + 0.08 * freio * mFreia;                 // ao frear, abre um pouco
             }
-            const Px = ax + leg.tars[0], Py = ay + leg.tars[1];
+            const Px = gx, Py = gy;                              // alvo da GARRA (a IK acha o resto)
+
+            // direção do tarso: nas patas de trás, a garra aponta para o fio
+            let tvx = leg.tars[0], tvy = leg.tars[1];            // vetor tornozelo → garra
+            const td = TARSO_DESCE[papel];
+            if (td) {
+                const tl = Math.hypot(leg.tars[0], leg.tars[1]) * td[2];   // comprimento
+                const dn = Math.hypot(td[0], td[1]) || 1;
+                tvx += (td[0] * lado / dn * tl - tvx) * fioMix;  // fioMix: só vale pendurada
+                tvy += (td[1] / dn * tl - tvy) * fioMix;
+            }
 
             const Hx = Cx + (Px - Cx) * fioMix, Hy = Cy + (Py - Cy) * fioMix;
-            const Ha = [Hx - leg.tars[0], Hy - leg.tars[1]];
+            const Ha = [Hx - tvx, Hy - tvy];                     // tornozelo = garra - tarso (agora dinâmico)
             Fl = [Fl[0] + (Hx - Fl[0]) * car, Fl[1] + (Hy - Fl[1]) * car];
             Al = [Al[0] + (Ha[0] - Al[0]) * car, Al[1] + (Ha[1] - Al[1]) * car];
         } else fh[i] = pend;
@@ -506,8 +536,8 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
 
     // 5. perspectiva: cada camada anda uma quantidade diferente
     head.setAttribute('transform', `translate(${lx * PARALAXE.head[0] + cabX} ${ly * PARALAXE.head[1] + cur.hd + cabY - 8 * pitch}) rotate(${cabR}) scale(${cabS * (1 - 0.05 * pitch)})`);
-    face.setAttribute('transform', `translate(${lx * PARALAXE.face[0]} ${ly * PARALAXE.face[1] - 5 * pitch}) scale(${1 - Math.abs(lx) * 0.1} 1)`);
-    abd.setAttribute('transform', `translate(${-lx * PARALAXE.abd[0]} ${ABD_Y - ly * PARALAXE.abd[1] + 14 * pitch}) scale(${(1 - ly * 0.05) * (1 + 0.05 * pitch) * (1 + 0.04 * freio * mFreia)})`);
+    face.setAttribute('transform', `translate(${lx * PARALAXE.face[0]} ${ly * PARALAXE.face[1] - 18 * pitch}) scale(${1 - Math.abs(lx) * 0.1} 1)`);
+    abd.setAttribute('transform', `translate(${-lx * PARALAXE.abd[0]} ${ABD_Y - ly * PARALAXE.abd[1] + 34 * pitch}) scale(${(1 - ly * 0.05) * (1 + 0.05 * pitch) * (1 + 0.04 * freio * mFreia)})`);
     
     abdMark.setAttribute('cx', -lx * 10);
     abdMark.setAttribute('cy', -ly * 8);

@@ -85,7 +85,7 @@ Object.keys(EMO).forEach(k => {
 // ---------- Centro da aranha na tela ----------
 function centro() {
     const r = svg.getBoundingClientRect();
-    return [r.left + r.width / 2, r.top + r.height * 0.64, r.width];   // 0.64: onde fica o centro da cabeça no desenho
+    return [r.left + r.width / 2, r.top + r.height * CABECA_Y, r.width];   // 0.64: onde fica o centro da cabeça no desenho
 }
 
 // ---------- Mouse ----------

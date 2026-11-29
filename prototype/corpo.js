@@ -6,7 +6,7 @@ const GRAV = 1800;               // gravidade da janela (px/s²)
 const ALTURA_BARRA = 40;         // Windows 10: 40. Windows 11: 48. Ajuste olhando a sua barra.
 const BARRA_ESPERA = 150;        // ms com o mouse colado na borda de baixo até a barra aparecer
 const BARRA_SOME = 370;          // ms com o mouse longe da barra até ela sumir
-const FOLGA_PES = 8 / 220;       // o desenho termina 8 unidades (de 220) abaixo dos pés: o chão é a base dos PÉS  
+const FOLGA_PES = 8 / VB_A;       // o desenho termina 8 unidades (de 220) abaixo dos pés: o chão é a base dos PÉS (agora a altura é VB_A, em aranha.js)
 
 let px = 0, py = 0, wvy = 0, area = null, bounds = null, dimJ = { l: 0, a: 0 }, pronto = false, vx = 0, uX = NaN, uY = NaN;
 let noAr = false;                // está pulando ou caindo?
@@ -200,7 +200,7 @@ function teiaPasso(n, dt) {
     py = Math.max(topo, Math.min(chao, py + fvy * mod * dt));
     if (fase === 'subindo') {
         const rr = svg.getBoundingClientRect();
-        fioFase += (pyAntes - py) / (2 * 60 * Math.min(rr.width / 360, rr.height / 220));   // as mãos andam junto com o corpo
+        fioFase += (pyAntes - py) / (2 * PUXADA * Math.min(rr.width / VB_L, rr.height / VB_A));   // as mãos andam junto com o corpo  ← NOVO: PUXADA no lugar de 60
     }
     px = fioX - dimJ.l / 2;
     window.arachne.moverJanela(Math.round(px), Math.round(py));
@@ -210,7 +210,7 @@ function teiaPasso(n, dt) {
 function enviarFio() {
     if (fase === 'chao' || !pronto) return;
     const r = svg.getBoundingClientRect();
-    const esc = Math.min(r.width / 360, r.height / 220);
-    const ay = py + r.top + r.height * 0.64 - (40 + 35 * car) * esc;   // 40 = PIVO_PEGA; 35 = quanto o corpo sobe ao pendurar
+    const esc = Math.min(r.width / VB_L, r.height / VB_A);   // ← NOVO: VB_L e VB_A no lugar de 360 e 220
+    const ay = py + r.top + r.height * CABECA_Y - (-pivo + 35 * car) * esc;   // -pivo = onde ela se segura (era 40 = PIVO_PEGA); 35 = quanto o corpo sobe ao pendurar  ← NOVO
     window.arachne.fio(fioX, bounds.y, fioX, ay);
 }
