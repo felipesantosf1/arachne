@@ -290,6 +290,7 @@ const WALK_GAP = 0.05;                  // intervalo entre passos ao andar (s); 
 let andouPx = 0;                        // quanto a janela andou desde o último quadro (px); o corpo.js soma aqui
 const fh = new Array(8).fill(0);        // ângulo "atrasado" de cada perna (balanço das pernas)
 let fioMix = 0, mSobe = 0, mFreia = 0;     // 0 a 1 (suavizados): pendurada no fio / subindo / freando
+let pitch = 0;                              // inclinação do corpo: -1 = cabeça para baixo (pendurada), +0.7 = cabeça para cima (subindo)
 const LEQUE = [[96, 0], [92, 22], [80, 42], [62, 58]];   // tornozelos pendurados: [x, y] das 4 patas, da frente para trás
 
 // Estado de cada pé: posição atual (x, y) NO CHÃO, e o passo em andamento
@@ -422,6 +423,7 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
     fioMix += ((pendurada ? 1 : 0) - fioMix) * Math.min(1, dt * 8);
     mSobe += ((fase === 'subindo' ? 1 : 0) - mSobe) * Math.min(1, dt * 6);
     mFreia += ((fase === 'descendo' ? 1 : 0) - mFreia) * Math.min(1, dt * 6);
+    pitch += (fioMix * (-1 + 1.7 * mSobe) - pitch) * Math.min(1, dt * 4);   // pendurada: -1; subindo: +0.7; no chão: 0
     const velV = Math.max(-1, Math.min(1, -fvy / 140));      // +1 subindo, -1 descendo
     const freio = 0.5 - 0.5 * Math.sin(t * 3.4);             // aperta quando o corpo freia (mesmo ritmo da descida)
 
@@ -463,14 +465,24 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
             const w = t * 2.2 + gait;
             let ax = lado * LEQUE[k][0] + lag + Math.sin(w) * 4 + lado * Math.max(0, -velV) * 6;
             let ay = LEQUE[k][1] - Math.cos(w) * 5 + velV * 8;   // subindo: arrastam para baixo; descendo: flutuam
-            const abre = freio * mFreia;                         // descendo: ao frear, abrem como paraquedas
+            const abre = freio * mFreia;                         // descendo: ao frear, as do meio abrem
             ax *= 1 + 0.10 * abre; ay -= 8 * abre;
-            if (k < 2) {                                         // subindo: as 2 patas da frente se alternam
-                const ph = (fioFase + (lado < 0 ? 0 : 0.5) + k * 0.12) % 1;
-                const up = 0.5 + 0.5 * Math.sin(2 * Math.PI * ph);   // 1 = esticada no alto, 0 = puxada até o corpo
-                const g = (k === 0 ? 1 : 0.45) * mSobe;              // a 2ª pata acompanha com menos força
-                ax += (lado * (62 + (1 - up) * 14) - ax) * g;
-                ay += (-58 * up + 4 * (1 - up) - ay) * g;
+
+            const sobePata = (fase0) => {                        // puxada do fio: 1 = esticada no alto, 0 = puxada até o corpo
+                const up = 0.5 + 0.5 * Math.sin(2 * Math.PI * ((fioFase + (lado < 0 ? 0 : 0.5) + fase0) % 1));
+                return [lado * (62 + (1 - up) * 14), -58 * up + 4 * (1 - up)];
+            };
+            if (k === 0) {                                       // 2 da frente: tateando à frente, ou puxando o fio ao subir
+                const fx = lado * (50 + Math.sin(t * 1.8 + i) * 6), fy = 46 + Math.cos(t * 1.8 + i) * 5;
+                const [rx, ry] = sobePata(0);
+                ax = fx + (rx - fx) * mSobe; ay = fy + (ry - fy) * mSobe;
+            } else if (k === 1) {                                // 1ª do meio: acompanha a puxada com menos força
+                const [rx, ry] = sobePata(0.12);
+                ax += (rx - ax) * 0.45 * mSobe; ay += (ry - ay) * 0.45 * mSobe;
+            } else if (k === 3) {                                // 2 traseiras: junto ao abdômen, apertando o fio
+                const g = 1 - mSobe;
+                ax += (lado * (74 - 6 * abre) - ax) * g;
+                ay += (-34 - 4 * abre - ay) * g;
             }
             const Px = ax + leg.tars[0], Py = ay + leg.tars[1];
 
@@ -493,9 +505,10 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
     });
 
     // 5. perspectiva: cada camada anda uma quantidade diferente
-    head.setAttribute('transform', `translate(${lx * PARALAXE.head[0] + cabX} ${ly * PARALAXE.head[1] + cur.hd + cabY}) rotate(${cabR}) scale(${cabS})`);
-    face.setAttribute('transform', `translate(${lx * PARALAXE.face[0]} ${ly * PARALAXE.face[1]}) scale(${1 - Math.abs(lx) * 0.1} 1)`);
-    abd.setAttribute('transform', `translate(${-lx * PARALAXE.abd[0]} ${ABD_Y - ly * PARALAXE.abd[1] + 5 * mSobe - 3 * mFreia}) scale(${(1 - ly * 0.05) * (1 + 0.04 * freio * mFreia)})`);
+    head.setAttribute('transform', `translate(${lx * PARALAXE.head[0] + cabX} ${ly * PARALAXE.head[1] + cur.hd + cabY - 8 * pitch}) rotate(${cabR}) scale(${cabS * (1 - 0.05 * pitch)})`);
+    face.setAttribute('transform', `translate(${lx * PARALAXE.face[0]} ${ly * PARALAXE.face[1] - 5 * pitch}) scale(${1 - Math.abs(lx) * 0.1} 1)`);
+    abd.setAttribute('transform', `translate(${-lx * PARALAXE.abd[0]} ${ABD_Y - ly * PARALAXE.abd[1] + 14 * pitch}) scale(${(1 - ly * 0.05) * (1 + 0.05 * pitch) * (1 + 0.04 * freio * mFreia)})`);
+    
     abdMark.setAttribute('cx', -lx * 10);
     abdMark.setAttribute('cy', -ly * 8);
     abdMark.setAttribute('opacity', 0.3 + Math.max(0, -ly) * 0.5 + freio * mFreia * 0.5);   // aparece mais ao olhar para cima

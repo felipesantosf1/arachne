@@ -238,7 +238,7 @@ function frame(n) {
     const empurra = afago * (1 - mexS);                                         // mão parou: empurra de volta
     sv += ((fase === 'subindo' ? 1 : fase === 'descendo' ? -1 : 0) - sv) * Math.min(1, dt * 5);
     const cabX = mxh * 8 + esfrega * 3 + mxh * empurra * 4;                     // desloca para a mão
-    const cabY = -afago * 4 - Math.max(0, myh) * 4 - sv * 4;                    // queixo sobe (carinho); sobe/desce com a teia
+    const cabY = -afago * 4 - Math.max(0, myh) * 4;                    // queixo sobe (carinho); sobe/desce com a teia
     const cabR = mxh * 10 + esfrega * 3;                                        // inclina a lateral contra a mão
     const cabS = 1 + afago * 0.04 + empurra * 0.03;                             // pescoço estica para a frente
 
