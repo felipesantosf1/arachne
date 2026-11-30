@@ -1,6 +1,8 @@
 const svgNS = 'http://www.w3.org/2000/svg';
 const svg = document.getElementById('spiderSvg');
 const legsLayer = document.getElementById('legs-layer');
+const legsBack = document.getElementById('legs-back');
+const legGroups = [];            // o <g> de cada perna, na mesma ordem de legObjs
 
 const COLORS = {
     armorDark: '#0b0b0f',
@@ -127,6 +129,7 @@ function makeLeg(side, scale) {
     const ankleJoint = makeJoint(g, 3.8 * scale);
 
     legsLayer.appendChild(g);
+    legGroups.push(g);
 
     return function update(root, knee, ankle, tip) {
         femur(root, knee);
@@ -526,7 +529,39 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
         // se a perna esticou ao máximo, a ponta acompanha o tornozelo (o pé "descola")
         const tipL = [Fl[0] + ik.ankle[0] - Al[0], Fl[1] + ik.ankle[1] - Al[1]];
 
-        leg.update(leg.root, ik.knee, ik.ankle, tipL);
+        let kn = ik.knee, an = ik.ankle, tp = tipL;
+
+        // patas de TRÁS (i%4 === 0) penduradas: cada uma sobe pelo SEU lado até o fio
+        if (fioMix > 0.001 && i % 4 === 0) {
+            const ld = i < 4 ? -1 : 1;                                   // -1 esquerda, +1 direita
+            const ph = (((fioFase + (ld < 0 ? 0 : 0.5)) % 1) + 1) % 1;  // mesma fase alternada do empurrão
+            const press = fase === 'descendo' ? freio                    // descendo: aperta ao frear
+                                            : 0.5 - 0.5 * Math.cos(2 * Math.PI * ph);   // subindo: uma de cada vez
+            const D = Math.PI / 180;
+
+            const alfa = (48 - 6 * press) * D;                           // fêmur: para cima e para FORA
+            const K = [leg.root[0] + ld * Math.sin(alfa) * leg.l1,
+                    leg.root[1] - Math.cos(alfa) * leg.l1];
+            const g = (24 - 6 * press) * D;                              // tíbia: para cima e para DENTRO
+            const N = [K[0] - ld * Math.cos(g) * leg.l2,
+                    K[1] - Math.sin(g) * leg.l2];
+            const d = 26 * D;                                            // tarso: a garra encosta no fio
+            const T = [N[0] - ld * Math.cos(d) * 16,
+                    N[1] - Math.sin(d) * 16];
+            // trava: tornozelo e ponta nunca passam do próprio lado do fio
+            N[0] = ld * Math.max(ld * N[0], 10);
+            T[0] = ld * Math.max(ld * T[0], 4);
+
+            kn = [lerp(kn[0], K[0], fioMix), lerp(kn[1], K[1], fioMix)];   // mistura suave com a IK
+            an = [lerp(an[0], N[0], fioMix), lerp(an[1], N[1], fioMix)];
+            tp = [lerp(tp[0], T[0], fioMix), lerp(tp[1], T[1], fioMix)];
+        }
+
+        // patas de trás ficam ATRÁS do abdômen enquanto penduradas
+        const lay = (i % 4 === 0 && fioMix > 0.5) ? legsBack : legsLayer;
+        if (legGroups[i].parentNode !== lay) lay.appendChild(legGroups[i]);
+
+        leg.update(leg.root, kn, an, tp);
 
         // sombrinha de contato: some um pouco quando o pé sobe
         contacts[i].setAttribute('cx', F[0]);
