@@ -296,15 +296,15 @@ const WALK_GAP = 0.05;                  // intervalo entre passos ao andar (s); 
 let andouPx = 0;                        // quanto a janela andou desde o último quadro (px); o corpo.js soma aqui
 const fh = new Array(8).fill(0);        // ângulo "atrasado" de cada perna (balanço das pernas)
 let fioMix = 0, mSobe = 0, mFreia = 0;     // 0 a 1 (suavizados): pendurada no fio / subindo (pico largo) / freando
-let mSobeAlvo = 0;                         // 1 = última direção foi subir; 0 = descer. No 'topo' (esperando) mantém a última  ← NOVO
-let empFase = 0, pyAnt = NaN;              // fase do empurrão (calculada AQUI pelo movimento da janela): cresce ao descer, diminui ao subir  ← NOVO
+let mSobeAlvo = 0;                         // 1 = última direção foi subir; 0 = descer. No 'topo' (esperando) mantém a última
+let empFase = 0, pyAnt = NaN;              // fase do empurrão (calculada AQUI pelo movimento da janela): cresce ao descer, diminui ao subir
 let pitch = 0;                              // inclinação do corpo: -1 = cabeça para baixo (pendurada, subindo ou descendo), 0 = no chão
 const LEQUE = [[96, 0], [92, 22], [80, 42], [62, 58]];   // tornozelos pendurados: [x, y] das 4 patas, da frente para trás
 
 // ---------- Papéis das patas na teia ----------
 const lerp = (a, b, f) => a + (b - a) * f;   // mistura a→b (f de 0 a 1)
 const ORDEM = [3, 2, 1, 0];     // pernas da FRENTE até a de TRÁS
-const SUBIDA_ANIMA = true;      // true: ao subir, as patas de trás PUXAM (o ciclo da descida ao contrário). false: ficam paradas no pico, como no desenho SUBIR  ← NOVO
+const SUBIDA_ANIMA = true;      // true: ao subir, as patas de trás PUXAM (o ciclo da descida ao contrário). false: ficam paradas no pico, como no desenho SUBIR
 const PIVO_FIO = -100;          // ponto de onde ela pende (y local): o topo do abdômen, onde a teia sai
 // Empurrão das patas de TRÁS ao longo do fio (uma de cada vez)
 const PUXADA = 44;              // curso de cada empurrão (unid. SVG)
@@ -315,8 +315,13 @@ const EMPURRA_ALTO = EMPURRA_BAIXO - PUXADA;   // y da garra com o braço estica
 // Alvo da GARRA [x, y] relativo ao centro da cabeça (lado direito; o esquerdo é espelhado)
 // Linhas: frente, meio-frente, meio-trás, trás
 const POSE_DESCE = [[56, 98], [118, 23], [118, -10], [3, -134]];   // a linha "trás" é animada (empurrão); o valor é só reserva
+// Pose CAÍDA das patas soltas: sem apoio, a gravidade deixa as garras mais baixas e juntas, em leque para baixo (mesmas linhas de cima)  ← NOVO
+const POSE_PENDE = [[56, 98], [92, 70], [106, 42], [3, -134]];
+const CAIDA = 0.7;              // 0 = pose do seu desenho (horizontal, como em pé no chão); 1 = totalmente caída pela gravidade  ← NOVO
+const BALANCO_MEIO = 1;         // quanto as patas do meio reagem ao movimento e respiram sozinhas (0 = paradas)  ← NOVO
+const ASSIM = [0, -3, 4, 0, 0, 5, -2, 0];   // y extra de cada perna (pelo índice 0 a 7): pequena diferença fixa que quebra a simetria entre os lados  ← NOVO
 // Direção do tarso [x, y, comprimento relativo]: tornozelo → garra. null = pose de descanso
-// Medidas tiradas do seu desenho: DESCER = pico estreito (tarso ~55° acima da horizontal); SUBIR = pico largo (~29°)  ← NOVO
+// Medidas tiradas do seu desenho: DESCER = pico estreito (tarso ~55° acima da horizontal); SUBIR = pico largo (~29°)
 const TARSO_DESCE = [[0.1, 1, 1], null, null, [-0.57, -0.82, 0.4]];    // trás, descendo: tarso quase em pé e curto
 const TARSO_SOBE  = [[0.1, 1, 1], null, null, [-0.87, -0.49, 0.48]];   // trás, subindo: tarso mais deitado (telhado)
 let pivo = PIVO_PEGA;           // pivô atual; o desenho e o fio leem este valor
@@ -452,13 +457,13 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
 
     fioMix += ((pendurada ? 1 : 0) - fioMix) * Math.min(1, dt * 8);
     mFreia += ((fase === 'descendo' ? 1 : 0) - mFreia) * Math.min(1, dt * 6);
-    if (fase === 'subindo') mSobeAlvo = 1; else if (fase === 'descendo') mSobeAlvo = 0;   // no 'topo' mantém a última direção  ← NOVO
-    mSobe += (mSobeAlvo - mSobe) * Math.min(1, dt * 6);                                   // 0 = pico estreito (descendo), 1 = pico largo (subindo)  ← NOVO
+    if (fase === 'subindo') mSobeAlvo = 1; else if (fase === 'descendo') mSobeAlvo = 0;   // no 'topo' mantém a última direção
+    mSobe += (mSobeAlvo - mSobe) * Math.min(1, dt * 6);                                   // 0 = pico estreito (descendo), 1 = pico largo (subindo)
     pitch += (fioMix * -1 - pitch) * Math.min(1, dt * 4);   // pendurada: -1 (cabeça para baixo, subindo ou descendo); no chão: 0
     const velV = Math.max(-1, Math.min(1, -fvy / 140));      // +1 subindo, -1 descendo
     const freio = 0.5 - 0.5 * Math.sin(t * 3.4);             // aperta quando o corpo freia (mesmo ritmo da descida)
 
-    // fase do empurrão: anda junto com o CORPO (distância percorrida pela janela), nos dois sentidos  ← NOVO
+    // fase do empurrão: anda junto com o CORPO (distância percorrida pela janela), nos dois sentidos
     // py = posição vertical da janela (px), vem do corpo.js. Descendo: py aumenta, a fase cresce. Subindo: a fase diminui
     const escala = Math.min(r.width / VB_L, r.height / VB_A);   // px da janela -> unidades do SVG
     if (!Number.isNaN(pyAnt) && (fase === 'subindo' || fase === 'descendo')) empFase += (py - pyAnt) / (CICLO * escala);
@@ -514,12 +519,15 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
                     up = 1 - u * u * (3 - 2 * u);                // suave: começa e termina devagar
                     arco = Math.sin(Math.PI * u);                // 0 → 1 → 0: afasta a garra do fio no meio do caminho
                 }
-                if (!SUBIDA_ANIMA) { up = lerp(up, 1, mSobe); arco *= 1 - mSobe; }   // subindo sem animar: garra parada no alto, como no desenho SUBIR  ← NOVO
+                if (!SUBIDA_ANIMA) { up = lerp(up, 1, mSobe); arco *= 1 - mSobe; }   // subindo sem animar: garra parada no alto, como no desenho SUBIR
                 gx = lado * (3 + 12 * arco);                     // junto ao fio ao agarrar, afastada ao reposicionar
                 gy = lerp(EMPURRA_BAIXO, EMPURRA_ALTO, up);
-            } else {                                             // MEIO: só estabiliza, fica PARADA
-                gx = lado * POSE_DESCE[papel][0];                // sem atraso do balanço, sem abrir ao frear
-                gy = POSE_DESCE[papel][1];                       // sem balanço, sem a velocidade vertical
+            } else {                                             // MEIO: só estabiliza. Pende pela gravidade (CAIDA) e reage de leve ao movimento  ← NOVO
+                const alvoX = lerp(POSE_DESCE[papel][0], POSE_PENDE[papel][0], CAIDA);   // da pose horizontal (seu desenho) à pose caída  ← NOVO
+                const alvoY = lerp(POSE_DESCE[papel][1], POSE_PENDE[papel][1], CAIDA);
+                gx = lado * alvoX + lag * 0.5 * BALANCO_MEIO;    // acompanha o balanço do pêndulo, com atraso
+                gy = alvoY + ASSIM[i]                            // diferença fixa entre as patas: quebra a simetria
+                   + (velV * 10 + Math.sin(t * 0.9 + i * 1.9) * 3) * BALANCO_MEIO;   // atrasa em relação ao movimento (sobe ao descer, cai ao subir) + respiração lenta, defasada por perna
             }
             const Px = gx, Py = gy;                              // alvo da GARRA (a IK acha o resto)
 
@@ -527,7 +535,7 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
             let tvx = leg.tars[0], tvy = leg.tars[1];            // vetor tornozelo → garra
             const td = TARSO_DESCE[papel], ts = TARSO_SOBE[papel];
             if (td) {
-                const tl = Math.hypot(leg.tars[0], leg.tars[1]) * lerp(td[2], ts[2], mSobe);   // comprimento  ← NOVO: mistura descer/subir
+                const tl = Math.hypot(leg.tars[0], leg.tars[1]) * lerp(td[2], ts[2], mSobe);   // comprimento (mistura descer/subir)
                 const dx = lerp(td[0], ts[0], mSobe) * lado, dy = lerp(td[1], ts[1], mSobe);   // direção (x espelhado por lado)
                 const dn = Math.hypot(dx, dy) || 1;
                 tvx += (dx / dn * tl - tvx) * fioMix;            // fioMix: só vale pendurada
