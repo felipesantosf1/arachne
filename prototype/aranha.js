@@ -1,7 +1,7 @@
 const svgNS = 'http://www.w3.org/2000/svg';
 const svg = document.getElementById('spiderSvg');
 const legsLayer = document.getElementById('legs-layer');
-const legsBack = document.getElementById('legs-back');
+const legsBack = document.getElementById('legs-back');   // patas de trás penduradas: atrás do abdômen
 const legGroups = [];            // o <g> de cada perna, na mesma ordem de legObjs
 
 const COLORS = {
@@ -129,7 +129,7 @@ function makeLeg(side, scale) {
     const ankleJoint = makeJoint(g, 3.8 * scale);
 
     legsLayer.appendChild(g);
-    legGroups.push(g);
+    legGroups.push(g);               // guarda o grupo para poder trocar de camada depois
 
     return function update(root, knee, ankle, tip) {
         femur(root, knee);
@@ -295,25 +295,30 @@ const WALK_LEAD = 10;                   // quanto o pé pousa À FRENTE do desca
 const WALK_GAP = 0.05;                  // intervalo entre passos ao andar (s); mais curto que STEP_GAP
 let andouPx = 0;                        // quanto a janela andou desde o último quadro (px); o corpo.js soma aqui
 const fh = new Array(8).fill(0);        // ângulo "atrasado" de cada perna (balanço das pernas)
-let fioMix = 0, mFreia = 0;                // 0 a 1 (suavizados): pendurada no fio / freando
+let fioMix = 0, mSobe = 0, mFreia = 0;     // 0 a 1 (suavizados): pendurada no fio / subindo (pico largo) / freando
+let mSobeAlvo = 0;                         // 1 = última direção foi subir; 0 = descer. No 'topo' (esperando) mantém a última  ← NOVO
+let empFase = 0, pyAnt = NaN;              // fase do empurrão (calculada AQUI pelo movimento da janela): cresce ao descer, diminui ao subir  ← NOVO
 let pitch = 0;                              // inclinação do corpo: -1 = cabeça para baixo (pendurada, subindo ou descendo), 0 = no chão
 const LEQUE = [[96, 0], [92, 22], [80, 42], [62, 58]];   // tornozelos pendurados: [x, y] das 4 patas, da frente para trás
 
 // ---------- Papéis das patas na teia ----------
 const lerp = (a, b, f) => a + (b - a) * f;   // mistura a→b (f de 0 a 1)
 const ORDEM = [3, 2, 1, 0];     // pernas da FRENTE até a de TRÁS
+const SUBIDA_ANIMA = true;      // true: ao subir, as patas de trás PUXAM (o ciclo da descida ao contrário). false: ficam paradas no pico, como no desenho SUBIR  ← NOVO
 const PIVO_FIO = -100;          // ponto de onde ela pende (y local): o topo do abdômen, onde a teia sai
 // Empurrão das patas de TRÁS ao longo do fio (uma de cada vez)
 const PUXADA = 44;              // curso de cada empurrão (unid. SVG)
 const PUSH_FRAC = 0.65;         // fração do ciclo em que a pata empurra (o resto: solta e reposiciona). Acima de 0.5 sempre há uma pata no fio
-const CICLO = 100;              // quanto o corpo anda (unid. SVG) em um ciclo completo da pata. Menor = patas mais rápidas (o corpo.js usa)
+const CICLO = PUXADA / PUSH_FRAC;   // quanto o corpo anda (unid. SVG) em um ciclo completo da pata. Menor = patas mais rápidas (o corpo.js usa). Assim a garra fica PARADA no fio ao empurrar (não escorrega)
 const EMPURRA_BAIXO = PIVO_FIO;                // y da garra com o braço dobrado (onde a teia sai do abdômen)
 const EMPURRA_ALTO = EMPURRA_BAIXO - PUXADA;   // y da garra com o braço esticado no alto
 // Alvo da GARRA [x, y] relativo ao centro da cabeça (lado direito; o esquerdo é espelhado)
 // Linhas: frente, meio-frente, meio-trás, trás
 const POSE_DESCE = [[56, 98], [118, 23], [118, -10], [3, -134]];   // a linha "trás" é animada (empurrão); o valor é só reserva
 // Direção do tarso [x, y, comprimento relativo]: tornozelo → garra. null = pose de descanso
-const TARSO_DESCE = [[0.1, 1, 1], null, null, [-0.45, -0.9, 0.6]];
+// Medidas tiradas do seu desenho: DESCER = pico estreito (tarso ~55° acima da horizontal); SUBIR = pico largo (~29°)  ← NOVO
+const TARSO_DESCE = [[0.1, 1, 1], null, null, [-0.57, -0.82, 0.4]];    // trás, descendo: tarso quase em pé e curto
+const TARSO_SOBE  = [[0.1, 1, 1], null, null, [-0.87, -0.49, 0.48]];   // trás, subindo: tarso mais deitado (telhado)
 let pivo = PIVO_PEGA;           // pivô atual; o desenho e o fio leem este valor
 
 // Estado de cada pé: posição atual (x, y) NO CHÃO, e o passo em andamento
@@ -447,9 +452,17 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
 
     fioMix += ((pendurada ? 1 : 0) - fioMix) * Math.min(1, dt * 8);
     mFreia += ((fase === 'descendo' ? 1 : 0) - mFreia) * Math.min(1, dt * 6);
+    if (fase === 'subindo') mSobeAlvo = 1; else if (fase === 'descendo') mSobeAlvo = 0;   // no 'topo' mantém a última direção  ← NOVO
+    mSobe += (mSobeAlvo - mSobe) * Math.min(1, dt * 6);                                   // 0 = pico estreito (descendo), 1 = pico largo (subindo)  ← NOVO
     pitch += (fioMix * -1 - pitch) * Math.min(1, dt * 4);   // pendurada: -1 (cabeça para baixo, subindo ou descendo); no chão: 0
     const velV = Math.max(-1, Math.min(1, -fvy / 140));      // +1 subindo, -1 descendo
     const freio = 0.5 - 0.5 * Math.sin(t * 3.4);             // aperta quando o corpo freia (mesmo ritmo da descida)
+
+    // fase do empurrão: anda junto com o CORPO (distância percorrida pela janela), nos dois sentidos  ← NOVO
+    // py = posição vertical da janela (px), vem do corpo.js. Descendo: py aumenta, a fase cresce. Subindo: a fase diminui
+    const escala = Math.min(r.width / VB_L, r.height / VB_A);   // px da janela -> unidades do SVG
+    if (!Number.isNaN(pyAnt) && (fase === 'subindo' || fase === 'descendo')) empFase += (py - pyAnt) / (CICLO * escala);
+    pyAnt = py;                                                  // sempre atualiza, para não dar salto quando a teia começa
 
     legObjs.forEach((leg, i) => {
         const ft = feet[i];
@@ -493,7 +506,7 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
             if (papel === 0) {                                   // FRENTE
                 gy += Math.sin(w * 1.3) * 7;                     // tateia o vazio à frente
             } else if (papel === 3) {                            // TRÁS: empurra a aranha pelo fio, uma pata de cada vez
-                const ph = (((fioFase + (lado < 0 ? 0 : 0.5)) % 1) + 1) % 1;   // fase DESTA pata (0 a 1); a outra está meio ciclo adiante
+                const ph = (((empFase + (lado < 0 ? 0 : 0.5)) % 1) + 1) % 1;   // fase DESTA pata (0 a 1); a outra está meio ciclo adiante. empFase cresce ao descer e diminui ao subir (ciclo ao contrário = puxar)
                 let up, arco = 0;                                // up: 0 = garra perto do abdômen, 1 = braço esticado no alto
                 if (ph < PUSH_FRAC) up = ph / PUSH_FRAC;         // EMPURRA: garra presa ao fio; o corpo anda e ela "sobe" em relação a ele
                 else {                                           // REPOSICIONA: solta, volta em arco e agarra de novo
@@ -501,22 +514,24 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
                     up = 1 - u * u * (3 - 2 * u);                // suave: começa e termina devagar
                     arco = Math.sin(Math.PI * u);                // 0 → 1 → 0: afasta a garra do fio no meio do caminho
                 }
+                if (!SUBIDA_ANIMA) { up = lerp(up, 1, mSobe); arco *= 1 - mSobe; }   // subindo sem animar: garra parada no alto, como no desenho SUBIR  ← NOVO
                 gx = lado * (3 + 12 * arco);                     // junto ao fio ao agarrar, afastada ao reposicionar
                 gy = lerp(EMPURRA_BAIXO, EMPURRA_ALTO, up);
-            } else {                                             // MEIO
-                gy += Math.sin(w + papel) * 3;                   // balança de leve para equilibrar
-                gx *= 1 + 0.08 * freio * mFreia;                 // ao frear, abre um pouco
+            } else {                                             // MEIO: só estabiliza, fica PARADA
+                gx = lado * POSE_DESCE[papel][0];                // sem atraso do balanço, sem abrir ao frear
+                gy = POSE_DESCE[papel][1];                       // sem balanço, sem a velocidade vertical
             }
             const Px = gx, Py = gy;                              // alvo da GARRA (a IK acha o resto)
 
-            // direção do tarso: nas patas de trás, a garra aponta para o fio
+            // direção do tarso: nas patas de trás, a garra aponta para o fio (pico estreito ao descer, largo ao subir)
             let tvx = leg.tars[0], tvy = leg.tars[1];            // vetor tornozelo → garra
-            const td = TARSO_DESCE[papel];
+            const td = TARSO_DESCE[papel], ts = TARSO_SOBE[papel];
             if (td) {
-                const tl = Math.hypot(leg.tars[0], leg.tars[1]) * td[2];   // comprimento
-                const dn = Math.hypot(td[0], td[1]) || 1;
-                tvx += (td[0] * lado / dn * tl - tvx) * fioMix;  // fioMix: só vale pendurada
-                tvy += (td[1] / dn * tl - tvy) * fioMix;
+                const tl = Math.hypot(leg.tars[0], leg.tars[1]) * lerp(td[2], ts[2], mSobe);   // comprimento  ← NOVO: mistura descer/subir
+                const dx = lerp(td[0], ts[0], mSobe) * lado, dy = lerp(td[1], ts[1], mSobe);   // direção (x espelhado por lado)
+                const dn = Math.hypot(dx, dy) || 1;
+                tvx += (dx / dn * tl - tvx) * fioMix;            // fioMix: só vale pendurada
+                tvy += (dy / dn * tl - tvy) * fioMix;
             }
 
             const Hx = Cx + (Px - Cx) * fioMix, Hy = Cy + (Py - Cy) * fioMix;
@@ -524,44 +539,22 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
             Fl = [Fl[0] + (Hx - Fl[0]) * car, Fl[1] + (Hy - Fl[1]) * car];
             Al = [Al[0] + (Ha[0] - Al[0]) * car, Al[1] + (Ha[1] - Al[1]) * car];
         } else fh[i] = pend;
-        const ik = solveIK(leg.root, Al, leg.l1, leg.l2, leg.s);
+
+        // patas de TRÁS penduradas: o joelho dobra para FORA (forma o losango em volta do abdômen)
+        // s = +1 ou -1 escolhe de que lado da linha raiz→tornozelo o joelho fica; fioMix faz a troca suave
+        const ladoPerna = i < 4 ? -1 : 1;
+        const traseira = ORDEM.indexOf(i % 4) === 3;             // é uma das patas de TRÁS?
+        const sJoelho = traseira ? lerp(leg.s, ladoPerna, fioMix) : leg.s;
+        const ik = solveIK(leg.root, Al, leg.l1, leg.l2, sJoelho);
 
         // se a perna esticou ao máximo, a ponta acompanha o tornozelo (o pé "descola")
         const tipL = [Fl[0] + ik.ankle[0] - Al[0], Fl[1] + ik.ankle[1] - Al[1]];
 
-        let kn = ik.knee, an = ik.ankle, tp = tipL;
-
-        // patas de TRÁS (i%4 === 0) penduradas: cada uma sobe pelo SEU lado até o fio
-        if (fioMix > 0.001 && i % 4 === 0) {
-            const ld = i < 4 ? -1 : 1;                                   // -1 esquerda, +1 direita
-            const ph = (((fioFase + (ld < 0 ? 0 : 0.5)) % 1) + 1) % 1;  // mesma fase alternada do empurrão
-            const press = fase === 'descendo' ? freio                    // descendo: aperta ao frear
-                                            : 0.5 - 0.5 * Math.cos(2 * Math.PI * ph);   // subindo: uma de cada vez
-            const D = Math.PI / 180;
-
-            const alfa = (48 - 6 * press) * D;                           // fêmur: para cima e para FORA
-            const K = [leg.root[0] + ld * Math.sin(alfa) * leg.l1,
-                    leg.root[1] - Math.cos(alfa) * leg.l1];
-            const g = (24 - 6 * press) * D;                              // tíbia: para cima e para DENTRO
-            const N = [K[0] - ld * Math.cos(g) * leg.l2,
-                    K[1] - Math.sin(g) * leg.l2];
-            const d = 26 * D;                                            // tarso: a garra encosta no fio
-            const T = [N[0] - ld * Math.cos(d) * 16,
-                    N[1] - Math.sin(d) * 16];
-            // trava: tornozelo e ponta nunca passam do próprio lado do fio
-            N[0] = ld * Math.max(ld * N[0], 10);
-            T[0] = ld * Math.max(ld * T[0], 4);
-
-            kn = [lerp(kn[0], K[0], fioMix), lerp(kn[1], K[1], fioMix)];   // mistura suave com a IK
-            an = [lerp(an[0], N[0], fioMix), lerp(an[1], N[1], fioMix)];
-            tp = [lerp(tp[0], T[0], fioMix), lerp(tp[1], T[1], fioMix)];
-        }
-
-        // patas de trás ficam ATRÁS do abdômen enquanto penduradas
-        const lay = (i % 4 === 0 && fioMix > 0.5) ? legsBack : legsLayer;
+        // patas de TRÁS ficam ATRÁS do abdômen enquanto penduradas: a seda sai dele e elas seguram o fio por trás
+        const lay = (traseira && fioMix > 0.5 && legsBack) ? legsBack : legsLayer;   // (legsBack vazio = index.html antigo: nada muda)
         if (legGroups[i].parentNode !== lay) lay.appendChild(legGroups[i]);
 
-        leg.update(leg.root, kn, an, tp);
+        leg.update(leg.root, ik.knee, ik.ankle, tipL);
 
         // sombrinha de contato: some um pouco quando o pé sobe
         contacts[i].setAttribute('cx', F[0]);
