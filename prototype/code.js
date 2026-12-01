@@ -126,6 +126,9 @@ function moveuMouse(x, y, sx, sy) {
             calmaAte = n + 2500;      // 2,5 s de calma antes do próximo susto
         }
 
+        if (real && perto && fase !== 'chao' && !arrastando)               // esbarrão: o mouse empurra o fio
+        pendV = Math.max(-1.5, Math.min(1.5, pendV - Math.sign(x - ox) * Math.min(0.15, v * 0.05)));
+
         const [ccx, ccy, lg] = centro(), s = lg / 360;
         const sobreCorpo = ((x - ccx) / (100 * s)) ** 2 + ((y - ccy + 5 * s) / (75 * s)) ** 2 < 1;
         if (real && sobreCorpo && v < 3 && !press && !arrastando && emo !== 'surpreso') {
@@ -263,9 +266,19 @@ function frame(n) {
         acel = axS;
     } else { sxAnt = NaN; vxS = 0; vxAnt = 0; axS = 0; }
     const alvoP = Math.max(-0.5, Math.min(0.5, Math.atan(acel / GRAV)));   // ângulo de equilíbrio (máx. ~29°)
-    const W0 = 9, Z = arrastando ? 0.22 : 0.5;                              // frequência e amortecimento
-    pendV += (W0 * W0 * (alvoP - pend) - 2 * Z * W0 * pendV) * dt;
+    let W0 = 9, Z = arrastando ? 0.22 : 0.5;                               // carregada: mola curta, bem amortecida
+    let compri = 0;                                                        // termo do fio que alonga/encurta
+    const naTeia = fase !== 'chao' && !arrastando;
+    if (naTeia) {                                                          // pendurada: pêndulo comprido
+        const L = Math.max(170, compFio());                                // comprimento (px); o piso evita W0 enorme no topo
+        const atrito = 1 - Math.min(1, (chaoAtual() - py) / 150);          // 1 = pés quase no chão
+        W0 = Math.sqrt(GRAV / L);                                          // ω = √(g/L)
+        Z = 0.07 + 0.8 * atrito;                                           // quase sem atrito no ar; calma ao chegar no chão
+        compri = 2 * (fvy / L) * pendV;                                    // descendo amortece; subindo amplia
+    }
+    pendV += (W0 * W0 * (alvoP - pend) - 2 * Z * W0 * pendV - compri) * dt;
     pend += pendV * dt;
+    if (naTeia) pend = Math.max(-0.35, Math.min(0.35, pend));              // limite de segurança (~20°)
     
     // 5c. desequilíbrio: mola de rotação que balança e se firma (frequência 14, amortecimento 0,18)
     equiV += (-196 * equi - 2 * 0.18 * 14 * equiV) * dt;

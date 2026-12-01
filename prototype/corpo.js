@@ -26,6 +26,7 @@ let fioX = 0, fvy = 0, topoAte = 0;       // x do fio na tela, velocidade vertic
 let pendurada = false;                    // o code.js usa isto para a pose de "pendurada"
 let proxTeia = performance.now() + 8000;  // primeira subida automática em ~8 s
 let fioFase = 0;                          // fase das puxadas (0 a 1 = um ciclo completo de uma pata)
+let proxSopro = 0;                        // quando vem a próxima brisa (ms)
 
 // Pergunta ao main.js onde a janela está e qual é a área útil da tela
 function sincronizar(e) {
@@ -172,6 +173,7 @@ function iniciarTeia() {
 // Termina a teia. pousou = true: chegou ao chão; false: foi arrastada (cai sozinha depois).
 function terminarTeia(pousou) {
     fase = 'chao'; pendurada = false; fvy = 0;
+    fioExAnt = null; fioOnda = 0; fioOndaV = 0;   // zera a onda do fio (uma vez por teia)
     proxTeia = performance.now() + TEIA_INTERVALO[0] + Math.random() * (TEIA_INTERVALO[1] - TEIA_INTERVALO[0]);
     window.arachne.fio();                                   // sem argumentos: apaga o fio
     if (pousou) { py = chaoAtual(); chaoPrev = py; qs = 0.12; }   // amassadinha ao pousar
@@ -180,11 +182,12 @@ function terminarTeia(pousou) {
 // Um quadro de movimento na teia
 function teiaPasso(n, dt) {
     const chao = chaoAtual(), topo = bounds.y;
+    if (n > proxSopro) { proxSopro = n + 1500 + Math.random() * 2500; pendV += (Math.random() - 0.5) * 0.8; }   // brisa: empurrão aleatório (rad/s)
     let alvo = 0;                                            // velocidade desejada (px/s); negativo = sobe
 
     if (fase === 'subindo') {
         alvo = -VEL_FIO * Math.min(1, (py - topo) / 120 + 0.1);   // freia ao chegar no topo
-        if (py <= topo + 1) { fase = 'topo'; topoAte = n + 3000 + Math.random() * 4000; pendV = 1.5; }   // pendV: balançadinha
+        if (py <= topo + 1) { fase = 'topo'; topoAte = n + 3000 + Math.random() * 4000; pendV = 0.5; }   // pendV: balançadinha
     } else if (fase === 'descendo') {
         alvo = VEL_FIO * Math.min(1, (chao - py) / 120 + 0.1);    // freia ao chegar no chão
         if (py >= chao - 1) { terminarTeia(true); return; }
@@ -202,12 +205,22 @@ function teiaPasso(n, dt) {
         const rr = svg.getBoundingClientRect();
         fioFase += (pyAntes - py) / (2 * PUXADA * Math.min(rr.width / VB_L, rr.height / VB_A));   // as mãos andam junto com o corpo  ← NOVO: PUXADA no lugar de 60
     }
-    px = fioX - dimJ.l / 2;
+    // balanço: a janela desliza de lado como um pêndulo preso ao topo (pend > 0 = parte de baixo vai para a ESQUERDA)
+    const alto = Math.min(1, (chao - py) / 150);                           // 0 = no chão, 1 = 150 px ou mais acima
+    px = fioX - dimJ.l / 2 - Math.sin(pend) * compFio() * alto;            // deslocamento lateral = L·sen(ângulo)
+    px = Math.max(area.x, Math.min(area.x + area.width - dimJ.l, px));     // não sai da tela
     window.arachne.moverJanela(Math.round(px), Math.round(py));
 }
 
 // Manda o fio para o overlay: do topo da tela até o ponto onde ela "se segura" (coordenadas da TELA)
 let fioOnda = 0, fioOndaV = 0, fioExAnt = null, fioTAnt = 0;   // ondulação do meio da teia (px) e sua velocidade
+
+// Comprimento do fio (px): do topo da tela até onde a seda sai do abdômen
+function compFio() {
+    const r = svg.getBoundingClientRect();
+    const esc = Math.min(r.width / VB_L, r.height / VB_A);                 // unidade SVG -> px
+    return py + r.top + r.height * CABECA_Y + fioPonto[1] * esc - bounds.y;
+}
 
 // Manda o fio para o overlay: do topo da tela até o topo do abdômen (coordenadas da TELA)
 function enviarFio() {
@@ -227,5 +240,5 @@ function enviarFio() {
     fioOnda += fioOndaV * dtF;
 
     window.arachne.fio(fioX, bounds.y, ex, ay, fioOnda);
-    fioExAnt = null; fioOnda = 0; fioOndaV = 0;
+    
 }
