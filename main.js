@@ -115,11 +115,11 @@ ipcMain.on('interativo', (evento, sim) => {
 });
 
 // A aranha pede um fio (coordenadas da TELA); o overlay desenha. Sem argumentos = apagar.
-ipcMain.on('fio', (evento, x1, y1, x2, y2) => {
+ipcMain.on('fio', (evento, x1, y1, x2, y2, onda) => {
     if (!overlay || overlay.isDestroyed()) return;
     if (x1 === undefined) return overlay.webContents.send('fio');
     const o = overlay.getBounds();                  // tela -> coordenadas do overlay
-    overlay.webContents.send('fio', x1 - o.x, y1 - o.y, x2 - o.x, y2 - o.y);
+    overlay.webContents.send('fio', x1 - o.x, y1 - o.y, x2 - o.x, y2 - o.y, onda || 0);
 });
 
 // ---------- Menu e ciclo de vida ----------

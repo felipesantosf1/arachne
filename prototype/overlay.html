@@ -9,14 +9,14 @@
 </head>
 <body>
     <svg xmlns="http://www.w3.org/2000/svg">
-        <line id="fio" stroke="#e5e7eb" stroke-width="1.5" stroke-linecap="round" opacity="0" />
+        <path id="fio" fill="none" stroke="#e5e7eb" stroke-width="1.5" stroke-linecap="round" opacity="0" />
     </svg>
     <script>
         const fio = document.getElementById('fio');
-        window.arachne.aoDesenharFio((x1, y1, x2, y2) => {
+        window.arachne.aoDesenharFio((x1, y1, x2, y2, onda = 0) => {
             if (x1 === undefined) { fio.setAttribute('opacity', 0); return; }   // sem args: esconde
-            fio.setAttribute('x1', x1); fio.setAttribute('y1', y1);
-            fio.setAttribute('x2', x2); fio.setAttribute('y2', y2);
+            // curva leve: o meio da teia se desloca de lado (onda) e volta
+            fio.setAttribute('d', `M ${x1} ${y1} Q ${(x1 + x2) / 2 + onda} ${(y1 + y2) / 2} ${x2} ${y2}`);
             fio.setAttribute('opacity', 0.85);
         });
     </script>

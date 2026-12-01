@@ -207,10 +207,25 @@ function teiaPasso(n, dt) {
 }
 
 // Manda o fio para o overlay: do topo da tela até o ponto onde ela "se segura" (coordenadas da TELA)
+let fioOnda = 0, fioOndaV = 0, fioExAnt = null, fioTAnt = 0;   // ondulação do meio da teia (px) e sua velocidade
+
+// Manda o fio para o overlay: do topo da tela até o topo do abdômen (coordenadas da TELA)
 function enviarFio() {
     if (fase === 'chao' || !pronto) return;
     const r = svg.getBoundingClientRect();
-    const esc = Math.min(r.width / VB_L, r.height / VB_A);   // ← NOVO: VB_L e VB_A no lugar de 360 e 220
-    const ay = py + r.top + r.height * CABECA_Y - (-pivo + 35 * car) * esc;   // -pivo = onde ela se segura (era 40 = PIVO_PEGA); 35 = quanto o corpo sobe ao pendurar  ← NOVO
-    window.arachne.fio(fioX, bounds.y, fioX, ay);
+    const esc = Math.min(r.width / VB_L, r.height / VB_A);
+    const ex = px + r.left + r.width / 2 + fioPonto[0] * esc;                      // x do fim: acompanha o abdômen
+    const ay = py + r.top + r.height * CABECA_Y + fioPonto[1] * esc;               // y do fim: idem
+
+    // ondulação: quando o fim se mexe rápido de lado, o meio da teia fica para trás e depois balança até assentar
+    const n = performance.now();
+    const dtF = Math.min(0.05, Math.max(0.001, (n - fioTAnt) / 1000));
+    const vEx = fioExAnt === null ? 0 : (ex - fioExAnt) / dtF;
+    fioExAnt = ex; fioTAnt = n;
+    const alvo = Math.max(-10, Math.min(10, -vEx * 0.03));
+    fioOndaV += (300 * (alvo - fioOnda) - 7 * fioOndaV) * dtF;                     // mola um pouco solta: balança
+    fioOnda += fioOndaV * dtF;
+
+    window.arachne.fio(fioX, bounds.y, ex, ay, fioOnda);
+    fioExAnt = null; fioOnda = 0; fioOndaV = 0;
 }

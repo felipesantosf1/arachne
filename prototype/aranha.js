@@ -296,6 +296,7 @@ const WALK_GAP = 0.05;                  // intervalo entre passos ao andar (s); 
 let andouPx = 0;                        // quanto a janela andou desde o último quadro (px); o corpo.js soma aqui
 const fh = new Array(8).fill(0);        // ângulo "atrasado" de cada perna (balanço das pernas)
 let fioMix = 0, mSobe = 0, mFreia = 0;     // 0 a 1 (suavizados): pendurada no fio / subindo (pico largo) / freando
+let fioPonto = [0, -109];                   // de onde a teia sai (topo do abdômen), em coordenadas da aranha; o corpo.js lê
 let mSobeAlvo = 0;                         // 1 = última direção foi subir; 0 = descer. No 'topo' (esperando) mantém a última
 let empFase = 0, pyAnt = NaN;              // fase do empurrão (calculada AQUI pelo movimento da janela): cresce ao descer, diminui ao subir
 let pitch = 0;                              // inclinação do corpo: -1 = cabeça para baixo (pendurada, subindo ou descendo), 0 = no chão
@@ -578,6 +579,21 @@ function desenharAranha({ dt, t, lx, ly, blink, fl, btx, bty, brot, bsx, bsy, ca
     abdMark.setAttribute('cx', -lx * 10);
     abdMark.setAttribute('cy', -ly * 8);
     abdMark.setAttribute('opacity', 0.3 + Math.max(0, -ly) * 0.5 + freio * mFreia * 0.5);   // aparece mais ao olhar para cima
+    
+    // 5b. ponto de onde a teia sai: topo do abdômen, passando pelas MESMAS transformações do corpo (de dentro para fora)
+    {
+        const sc = (1 - ly * 0.05) * (1 + 0.05 * pitch) * (1 + 0.04 * freio * mFreia);   // escala do abdômen
+        let x = -lx * PARALAXE.abd[0];
+        let y = ABD_Y - ly * PARALAXE.abd[1] + 34 * pitch - 58 * sc;                     // 58 = raio do abdômen
+        y -= 60; x *= bsx; y *= bsy;                                                     // escala em torno do pivô (0, 60)
+        const cb = Math.cos(brot * Math.PI / 180), sb = Math.sin(brot * Math.PI / 180);
+        [x, y] = [x * cb - y * sb, x * sb + y * cb];                                     // inclinação do corpo
+        y += 60 - pivo;
+        const cp = Math.cos(pend * Math.PI / 180), sp = Math.sin(pend * Math.PI / 180);
+        [x, y] = [x * cp - y * sp, x * sp + y * cp];                                     // pêndulo em torno do ponto de pegar
+        y += pivo;
+        fioPonto = [x + btx, y + bty - 35 * car];                                        // desloca e sobe ao pendurar
+    }
 
     // 6. olhos e pálpebras
     const c = Math.max(cur.lt, blink);
