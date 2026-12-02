@@ -50,6 +50,7 @@ function set(n, ms) {
     clearTimeout(timer);
     if (ms) timer = setTimeout(() => set(base), ms);
     $$('.emotion-btn').forEach(b => b.classList.toggle('active', b.dataset.k === n));
+    if (n === 'surpreso' && emo !== 'surpreso' && by >= -1 && fase === 'chao') bv = -320;   // pulinho de susto (só do chão)
 }
 
 // Registra atividade; se estava dormindo e é um "toque" de verdade (wake), acorda curiosa

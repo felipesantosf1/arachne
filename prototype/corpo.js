@@ -181,6 +181,7 @@ function terminarTeia(pousou) {
 
 // Um quadro de movimento na teia
 function teiaPasso(n, dt) {
+    lastAct = n;                                             // ocupada na teia: não adormece pendurada
     const chao = chaoAtual(), topo = bounds.y;
     if (n > proxSopro) { proxSopro = n + 1500 + Math.random() * 2500; pendV += (Math.random() - 0.5) * 0.8; }   // brisa: empurrão aleatório (rad/s)
     let alvo = 0;                                            // velocidade desejada (px/s); negativo = sobe
