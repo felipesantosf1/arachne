@@ -22,5 +22,8 @@
   "homepage": "https://github.com/felipesantosf1/arachne#readme",
   "devDependencies": {
     "electron": "^45.3.3"
+  },
+  "dependencies": {
+    "koffi": "^3.4.0"
   }
 }
