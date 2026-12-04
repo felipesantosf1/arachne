@@ -18,5 +18,8 @@ contextBridge.exposeInMainWorld('arachne', {
     // ---------- Teia ----------
     fio: (...a) => ipcRenderer.send('fio', ...a),                             // aranha pede o desenho (sem args = apagar)
     aoDesenharFio: (f) => ipcRenderer.on('fio', (e, ...a) => f(...a)),        // o overlay recebe
-    aoTesteFio: (f) => ipcRenderer.on('fio-teste', () => f())                 // aranha recebe o item do menu
+    aoTesteFio: (f) => ipcRenderer.on('fio-teste', () => f()),                // aranha recebe o item do menu
+
+    // ---------- Janelas do sistema ----------
+    aoJanelas: (f) => ipcRenderer.on('janelas', (e, lista) => f(lista))      // lista de janelas abertas (x, y, w, h em px da tela)
 });

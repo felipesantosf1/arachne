@@ -10,6 +10,7 @@
 <body>
     <svg xmlns="http://www.w3.org/2000/svg">
         <path id="fio" fill="none" stroke="#e5e7eb" stroke-width="1.5" stroke-linecap="round" opacity="0" />
+        <g id="debug"></g>
     </svg>
     <script>
         const fio = document.getElementById('fio');
@@ -18,6 +19,15 @@
             // curva leve: o meio da teia se desloca de lado (onda) e volta
             fio.setAttribute('d', `M ${x1} ${y1} Q ${(x1 + x2) / 2 + onda} ${(y1 + y2) / 2} ${x2} ${y2}`);
             fio.setAttribute('opacity', 0.85);
+        });
+
+        // DEBUG: contorno azul das janelas e linha laranja no topo (é o topo que a aranha vai usar como chão)
+        const dbg = document.getElementById('debug');
+        window.arachne.aoJanelas((lista) => {
+            dbg.innerHTML = lista.map(j =>
+                `<rect x="${j.x}" y="${j.y}" width="${j.w}" height="${j.h}" fill="none" stroke="#38bdf8" stroke-opacity="0.5"/>` +
+                `<line x1="${j.x}" y1="${j.y}" x2="${j.x + j.w}" y2="${j.y}" stroke="#ff6600" stroke-width="3"/>`
+            ).join('');
         });
     </script>
 </body>

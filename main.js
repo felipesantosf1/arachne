@@ -1,6 +1,7 @@
 // main.js — processo principal: cria a janela, vigia o mouse e atende pedidos da página
 const { app, BrowserWindow, ipcMain, screen, Menu } = require('electron');
 const path = require('path');
+const { listarJanelas } = require('./janelas');
 
 // ---------- Tamanho do pet ----------
 const ESCALA = 0.42;                        // fator de redução da aranha
@@ -82,6 +83,30 @@ function iniciarRastreioDoMouse() {
     }, 16);   // ~60 vezes por segundo
 }
 
+// ---------- Janelas do sistema ----------
+const DEBUG_JANELAS = true;      // desenha o contorno das janelas detectadas no overlay
+let ultimaLista = '';            // última lista enviada (para não repetir)
+
+// Pergunta ao Windows 10x por segundo e avisa a página só quando algo mudou
+function iniciarRastreioDeJanelas() {
+    setInterval(() => {
+        if (!janela || janela.isDestroyed()) return;
+        const nossas = [janela, overlay].filter(w => w && !w.isDestroyed())
+            .map(w => w.getNativeWindowHandle().readUInt32LE(0));   // HWND das nossas janelas: ficam de fora
+        const lista = listarJanelas(nossas);
+
+        const chave = JSON.stringify(lista);
+        if (chave === ultimaLista) return;
+        ultimaLista = chave;
+
+        janela.webContents.send('janelas', lista);
+        if (DEBUG_JANELAS && overlay && !overlay.isDestroyed()) {
+            const o = overlay.getBounds();                          // tela -> coordenadas do overlay
+            overlay.webContents.send('janelas', lista.map(j => ({ ...j, x: j.x - o.x, y: j.y - o.y })));
+        }
+    }, 30);                                                        // ~10 vezes por segundo
+}
+
 // ---------- Arraste ----------
 ipcMain.on('arraste-inicio', () => {
     posInicial = janela.getPosition();   // guarda onde a janela estava
@@ -130,5 +155,5 @@ ipcMain.on('menu', () => {
     ]).popup({ window: janela });
 });
 
-app.whenReady().then(() => { criarOverlay(); criarJanela(); });   // abre a janela quando o Electron estiver pronto, overlay primeiro: a aranha fica POR CIMA do fio
+app.whenReady().then(() => { criarOverlay(); criarJanela(); iniciarRastreioDeJanelas(); });   // abre a janela quando o Electron estiver pronto, overlay primeiro: a aranha fica POR CIMA do fio
 app.on('window-all-closed', () => app.quit());      // fechou tudo, encerra o programa

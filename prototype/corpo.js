@@ -18,6 +18,11 @@ let barraAnim = 0, chaoPrev = NaN;   // 0 = barra escondida, 1 = visível (desli
 let subir = false;               // a barra acabou de aparecer: é hora de pular
 let encostouEm = 0, afastouEm = 0, mouseSy = NaN;
 
+// ---------- Janelas do sistema (plataformas) ----------
+let janelas = [];                // janelas abertas (px da tela), da mais à frente para a mais ao fundo; vem do main.js
+let apoio = null;                // janela em que ela está em pé: { id, x, y } (a última posição vista)
+if (window.arachne) window.arachne.aoJanelas((lista) => { janelas = lista; });
+
 // ---------- Teia ----------
 const VEL_FIO = 140;                      // velocidade de subir/descer (px/s)
 const TEIA_INTERVALO = [15000, 40000];    // tempo sorteado até a próxima subida (ms)
@@ -39,6 +44,41 @@ if (window.arachne) window.arachne.estado().then(sincronizar);
 function chaoAtual() {
     const folga = dimJ.a * FOLGA_PES;
     return area.y + area.height - dimJ.a + folga - ALTURA_BARRA * barraAnim;
+}
+
+// Janela em cuja borda de cima a aranha pisa agora (ou null = chão da tela)
+function janelaSob() {
+    const folga = dimJ.a * FOLGA_PES;
+    const cx = px + dimJ.l / 2;                                // centro da aranha (px da tela)
+    let melhor = null, chaoMelhor = chaoAtual();               // começa no chão da tela
+    janelas.forEach((j, k) => {                                // k = 0 é a janela mais à frente
+        if (j.max) return;                                     // maximizada: o topo é a borda da tela
+        if (cx < j.x + 10 || cx > j.x + j.w - 10) return;      // fora da janela (10 px de margem nas pontas)
+        const topo = j.y - dimJ.a + folga;                     // valor de py com os pés no topo desta janela
+        if (topo < bounds.y) return;                           // não cabe a aranha acima dela
+        if (topo < py - 2) return;                             // a janela está acima dos pés: não vale como chão
+        if (topo >= chaoMelhor) return;                        // não é mais alta que a melhor até agora
+        const coberta = janelas.slice(0, k).some(o =>          // alguma janela à frente cobre o ponto do topo onde ela pisa?
+            cx >= o.x && cx <= o.x + o.w && j.y >= o.y && j.y <= o.y + o.h);
+        if (coberta) return;
+        melhor = j; chaoMelhor = topo;
+    });
+    return melhor;
+}
+
+// Chão embaixo da aranha agora (valor de py)
+function chaoEm() {
+    const j = janelaSob();
+    return j ? j.y - dimJ.a + dimJ.a * FOLGA_PES : chaoAtual();
+}
+
+// Em pé numa janela que se moveu: a aranha vai junto (a janela é o "trem")
+function carona() {
+    if (!apoio) return;
+    const j = janelas.find(o => o.id === apoio.id);            // acha a mesma janela na lista nova
+    if (!j) { apoio = null; return; }                          // a janela sumiu (fechou/minimizou): ela vai cair
+    px += j.x - apoio.x; py += j.y - apoio.y;                  // repassa o deslocamento da janela
+    apoio.x = j.x; apoio.y = j.y;
 }
 
 // Adivinha se a barra de tarefas está aparecendo.
@@ -80,16 +120,17 @@ function loopCorpo(n) {
 
     if (pronto && (arrastando || press)) {
         vx = 0; modo.ate = n + 1500;
-        if (arrastando) { estavaArrastando = true; if (fase !== 'chao') terminarTeia(false); }   // arrastada: corta o fio
+        if (arrastando) { estavaArrastando = true; apoio = null; if (fase !== 'chao') terminarTeia(false); }   // arrastada: corta o fio
     } else if (estavaArrastando) {                  // acabou de ser solta: descobre onde ficou
         estavaArrastando = false; pronto = false;
         window.arachne.estado().then(sincronizar);
     } else if (pronto && fase !== 'chao') {         // na teia: subir, esperar ou descer
         teiaPasso(n, dt);
     } else if (pronto) {
-        const chao = chaoAtual(), minX = area.x, maxX = area.x + area.width - dimJ.l;
+        carona();                                   // se a janela em que ela está mexeu, vai junto
+        const chao = chaoEm(), minX = area.x, maxX = area.x + area.width - dimJ.l;
         // o chão (a barra) está deslizando: se ela estava em pé nele, vai junto, sem pulo nem queda
-        if (!noAr && Math.abs(py - chaoPrev) < 1.5) py = chao;
+        if (!noAr && Math.abs(py - chaoPrev) < 1.5 && Math.abs(chao - chaoPrev) < 20) py = chao;
         chaoPrev = chao;
 
         // A barra acabou de aparecer e ela estava no chão antigo: pula para cima dela.
@@ -106,6 +147,7 @@ function loopCorpo(n) {
 
         if (noAr || py < chao - 1) {                // no ar: sobe (se foi impulsionada) e cai
             noAr = true;
+            apoio = null;                           // no ar não está apoiada em nada
             wvy += GRAV * dt;
             py += wvy * dt;
             if (wvy > 0 && py >= chao) {            // descendo e tocou o chão: pousou
@@ -116,6 +158,8 @@ function loopCorpo(n) {
             vx = 0;
         } else {                                    // no chão: decide se anda
             py = chao;
+            const sob = janelaSob();                // em pé numa janela? lembra qual, para ir junto se ela mexer
+            apoio = sob ? { id: sob.id, x: sob.x, y: sob.y } : null;
             const livre = ANDAR_SOZINHA && (emo === 'normal' || emo === 'curioso') && base !== 'sono' && !hover;
             if (livre && n > proxTeia) iniciarTeia();   // de vez em quando, sobe pela teia
             let dir = 0;
@@ -162,7 +206,7 @@ if (window.arachne) {
 if (window.arachne) window.arachne.aoTesteFio(() => iniciarTeia());   // item do menu: dispara na hora
 
 function iniciarTeia() {
-    if (fase !== 'chao' || !pronto || noAr) return;
+    if (fase !== 'chao' || !pronto || noAr || apoio) return;
     fioX = px + dimJ.l / 2;           // o fio fica fixo neste x (centro da janela agora)
     vx = 0; fvy = 0;
     fioFase = 0;
